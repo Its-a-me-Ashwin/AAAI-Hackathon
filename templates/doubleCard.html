@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Truth Detector Challenge</title>
+    <style>
+        :root {
+            --primary-color: #2c3e50;
+            --secondary-color: #3498db;
+            --background: #f8f9fa;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+            background-color: var(--background);
+        }
+
+        .header {
+            text-align: center;
+            margin-bottom: 40px;
+            padding: 30px;
+            background: linear-gradient(135deg, var(--primary-color), var(--secondary-color));
+            color: white;
+            border-radius: 15px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+        }
+
+        .container {
+            display: flex;
+            gap: 30px;
+            margin-bottom: 40px;
+        }
+
+        .news-card {
+            flex: 1;
+            background: white;
+            border-radius: 12px;
+            padding: 25px;
+            cursor: pointer;
+            transition: all 0.3s ease-in-out;
+            border: 1px solid #e0e0e0;
+        }
+
+        .news-card:hover {
+            transform: translateY(-5px);
+            box-shadow: 0 5px 15px rgba(0,0,0,0.12);
+        }
+
+        .summary {
+            line-height: 1.6;
+            color: #333;
+            font-size: 16px;
+        }
+
+        .loader {
+            display: none;
+            border: 4px solid #f3f3f3;
+            border-top: 4px solid var(--secondary-color);
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            animation: spin 1s linear infinite;
+            margin: 20px auto;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1>Spot the Fake News</h1>
+        <p>Test your media literacy skills - Identify the misleading story</p>
+    </div>
+
+    <div class="container">
+        <div class="news-card" id="news1" onclick="checkAnswer(1)">
+            <h3>Summary 1</h3>
+            <p class="summary" id="news_summary_1">Loading...</p>
+            <button onclick="speakText('news_summary_1')">Read Text</button>
+        </div>
+        
+        <div class="news-card" id="news2" onclick="checkAnswer(2)">
+            <h3>Summary 2</h3>
+            <p class="summary" id="news_summary_2">Loading...</p>
+            <button onclick="speakText('news_summary_2')">Read Text</button>
+        </div>
+    </div>
+
+    <p id="explanationText" style="display: none; text-align: center; font-weight: bold; color: red;"></p>
+    <!-- <button id="nextButton" style="display: none; margin: 0 auto; display: block;" onclick="fetchGeneratedSummaries()">Next Question</button> -->
+    <button id="nextButton" style="display: none; margin: 0 auto; display: block;" onclick="postNewQuestion()">Next Question</button>
+
+
+    <div class="loader" id="loader"></div>
+
+    <script>
+        document.addEventListener("DOMContentLoaded", () => {
+            fetchGeneratedSummaries();
+            //setupClickHandlers();
+        });
+
+        let correctFakePosition;
+        let current_story_id; 
+
+        async function fetchGeneratedSummaries() {
+            document.getElementById('loader').style.display = 'block';
+
+            // Reset explanation and hide "Next Question" button
+            document.getElementById('explanationText').textContent = "";
+            document.getElementById('explanationText').style.display = 'none';
+            document.getElementById('nextButton').style.display = 'none';
+
+            // Re-enable selection for the new question
+            document.getElementById('news1').style.pointerEvents = 'auto';
+            document.getElementById('news2').style.pointerEvents = 'auto';
+
+            try {
+                const response = await fetch('/generate', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                });
+
+                const result = await response.json();
+
+                const randomOrder = Math.random() < 0.5;
+                if (randomOrder) {
+                    document.getElementById('news_summary_1').textContent = result.real_summary;
+                    document.getElementById('news_summary_2').textContent = result.fake_summary;
+                    correctFakePosition = 2;
+                } else {
+                    document.getElementById('news_summary_1').textContent = result.fake_summary;
+                    document.getElementById('news_summary_2').textContent = result.real_summary;
+                    correctFakePosition = 1;
+                }
+                current_story_id = result._id
+
+            } catch (error) {
+                console.error('Error fetching summaries:', error);
+            } finally {
+                document.getElementById('loader').style.display = 'none';
+            }
+        }
+
+
+        let isSpeaking = false; 
+        let utterance = null;
+
+        function speakText(selector, isClass = false) {
+            if (isSpeaking) {
+                window.speechSynthesis.cancel(); // Stop speech
+                isSpeaking = false;
+                return;
+            }
+
+            let text;
+            if (isClass) {
+                let elements = document.getElementsByClassName(selector);
+                text = Array.from(elements).map(el => el.innerText).join(" ");
+            } else {
+                let element = document.getElementById(selector);
+                text = element ? element.innerText : "";
+            }
+
+            if (text.trim() === "") {
+                alert("No text found!");
+                return;
+            }
+
+            utterance = new SpeechSynthesisUtterance(text);
+            utterance.lang = "en-US";
+            utterance.rate = 1;
+            utterance.pitch = 1;
+            utterance.onend = () => isSpeaking = false; // Reset flag when done
+
+            window.speechSynthesis.speak(utterance);
+            isSpeaking = true;
+        }
+
+        // Stop speech when page is changed
+        window.addEventListener("beforeunload", () => {
+            window.speechSynthesis.cancel();
+        });
+
+
+        function setupClickHandlers() {
+            document.getElementById('news1').addEventListener('click', () => sendClickData(1));
+            document.getElementById('news2').addEventListener('click', () => sendClickData(2));
+        }
+
+        // send answer if correct and get back the wonderful explanation from over AI overlords.
+        async function checkAnswer(selectedPosition) {
+            try {
+                const response = await fetch('/submit-answer', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({
+                        selectedPosition: selectedPosition,
+                        correctFakePosition: correctFakePosition,
+                        story_id: current_story_id // Ensure this is set when fetching the story
+                    })
+                });
+
+                const result = await response.json();
+
+                if (result.correct) {
+                    document.getElementById('explanationText').textContent = "Correct!"
+                    // fetchGeneratedSummaries(); // Automatically load new question if correct
+                } else {
+                    // Show explanation and enable the "Next Question" button
+                    document.getElementById('explanationText').textContent = "Incorrect! " + result.explanation;
+                }
+                document.getElementById('explanationText').style.display = 'block';
+                document.getElementById('nextButton').style.display = 'block'
+            } catch (error) {
+                console.error('Error submitting answer:', error);
+            }
+        }
+
+        function postNewQuestion() {
+            // Create a form dynamically
+            let form = document.createElement("form");
+            form.method = "POST";
+            form.action = "./new_question";
+
+            // Ensure cookies are included (handled automatically in browsers)
+            form.style.display = "none";  // Hide the form
+
+            // Optional: Add hidden fields if needed (e.g., story_id)
+            let storyIdInput = document.createElement("input");
+            storyIdInput.type = "hidden";
+            storyIdInput.name = "story_id";
+            storyIdInput.value = current_story_id;  // Ensure this variable exists
+            form.appendChild(storyIdInput);
+
+            document.body.appendChild(form);
+            form.submit();  // Submit the form
+        }
+
+    </script>
+</body>
+</html>
