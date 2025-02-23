@@ -1,6 +1,5 @@
 import uuid
 from datetime import datetime
-from bson import ObjectId
 
 def generate_session_id():
     return str(uuid.uuid4())
@@ -18,11 +17,3 @@ def create_user_session(email=None):
             'history': []
         }
     }
-
-def isGuest(session):
-    return session['email'] == None
-
-def make_serializable(doc):
-    if "_id" in doc:
-        doc["_id"] = str(doc["_id"])
-    return doc
