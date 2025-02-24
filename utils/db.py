@@ -26,6 +26,7 @@ class MongoDBHandler:
     def update(self, collection: str, obj_id: str, update_data: dict) -> bool:
         """Update a document by its ID."""
         result = self.db[collection].update_one({"_id": ObjectId(obj_id)}, {"$set": update_data})
+        #print(result)
         return result.modified_count > 0
     
     def delete(self, collection: str, obj_id: str) -> bool:
@@ -104,19 +105,21 @@ class Story:
 
 
 class Session:
-    def __init__(self, db_handler: MongoDBHandler, session_id: str, email: str, metrics: Dict[str, Any]):
+    def __init__(self, db_handler: MongoDBHandler, session_id: str, email: str, metrics: Dict[str, Any], tags: Dict[str, Any] = dict()):
         self.db_handler = db_handler
         self.session_id = session_id
         self.email = email
         self.metrics = metrics
         self._id: Optional[str] = None
+        self.tags = tags if len(tags) != 0 else dict()
 
     def save(self):
         """Save or update the session in the database."""
         data = {
             "session_id": self.session_id,
             "email": self.email,
-            "metrics": self.metrics
+            "metrics": self.metrics,
+            "tags": self.tags
         }
         if self._id:
             self.db_handler.update("session_db", self._id, data)
@@ -132,7 +135,8 @@ class Session:
                 db_handler,
                 session_id=data["session_id"],
                 email=data["email"],
-                metrics=data["metrics"]
+                metrics=data["metrics"],
+                tags=data["tags"]
             )
             session._id = str(data["_id"])
             return session
@@ -148,7 +152,8 @@ class Session:
                 db_handler,
                 session_id=data["session_id"],
                 email=data["email"],
-                metrics=data["metrics"]
+                metrics=data["metrics"],
+                tags=data.get("tags", dict())
             )
             session._id = str(data["_id"])
             sessions.append(session)
@@ -166,7 +171,8 @@ class Session:
                 'correct': 0,
                 'incorrect': 0,
                 'avg_response_time': 0,
-                'history': []
+                'history': [],
+                'tags': dict()
             }
         }
         session = cls(db_handler, session_id=session_data['session_id'], email=session_data['email'], metrics=session_data['metrics'])

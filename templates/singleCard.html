@@ -89,18 +89,31 @@
             0% { transform: rotate(0deg); }
             100% { transform: rotate(360deg); }
         }
+        .button_read_text {
+            background-color: white;
+            color: navy;
+            border: 2px solid navy;
+            border-radius: 8px;
+            padding: 10px 20px;
+            font-size: 16px;
+            cursor: pointer;
+            transition: background-color 0.3s, color 0.3s;
+            }
     </style>
 </head>
 <body>
     <div class="header">
-        <h1>Spot the Fake News</h1>
-        <p>Test your media literacy skills - Identify the misleading story</p>
+        <h1>Spot the Fake! Can You Outsmart the Tricksters?</h1>
+        <p>Think you can separate fact from fiction? Let’s put your skills to the test!</p>
+        <p>Trust your instincts! Click **"True"** if you believe the summary is legit, or **"False"** if you think it's a clever deception. Choose wisely!</p>
+        <p><strong>Player:</strong> <span id="userName">Loading...</span></p>
+        <p><strong>Score:</strong> <span id="userScore">0</span></p>
     </div>
 
     <div class="news-card">
         <h3>News Summary</h3>
         <p class="summary" id="news_summary">Loading...</p>
-        <button onclick="speakText('news_summary')">Read Text</button>
+        <button onclick="speakText('news_summary')" class="button_read_text">Read Text 🔊</button>
     </div>
 
     <div class="btn-container">
@@ -117,9 +130,17 @@
         document.addEventListener("DOMContentLoaded", () => {
             fetchGeneratedSummary();
         });
+        // Ensure voices are loaded properly
+        window.speechSynthesis.onvoiceschanged = loadVoices;
+
 
         let isTrueSummary;
-        let current_story_id; 
+        let current_story_id;
+        let isSpeaking = false; 
+        let utterance = null;
+        let selectedVoice = null; 
+        let randomAccent = null;
+        let convincingness = null;
 
         async function fetchGeneratedSummary() {
             document.getElementById('loader').style.display = 'block';
@@ -133,6 +154,9 @@
                 });
 
                 const result = await response.json();
+                randomAccent = result.use_accent;
+                convincingness = result.use_convincingness;
+
                 isTrueSummary = Math.random() < 0.5;
                 current_story_id = result._id
 
@@ -144,8 +168,28 @@
             }
         }
 
-        let isSpeaking = false; 
-        let utterance = null;
+
+        // List of predefined convincing accents
+        const ACCENTS = ["en-US", "en-GB", "en-IN", "en-AU", "en-CA"]; // Add more if needed
+
+        // Levels of convincingness (pitch & rate combinations)
+        const CONVINCINGNESS_LEVELS = [
+            { rate: 0.9, pitch: 1.2 },  // Deep and slow
+            { rate: 1.0, pitch: 1.0 },  // Neutral
+            { rate: 1.1, pitch: 0.9 },  // Slightly persuasive
+            { rate: 1.2, pitch: 0.8 },  // Faster and authoritative
+        ];
+
+        // Load voices when they are ready
+        function loadVoices() {
+            let voices = window.speechSynthesis.getVoices();
+            let preferredVoices = voices.filter(voice =>
+                voice.name.includes("Google") || voice.name.includes("Microsoft") || voice.localService
+            );
+
+            // Pick a default voice
+            selectedVoice = preferredVoices.length ? preferredVoices[0] : voices[0];
+        }
 
         function speakText(selector, isClass = false) {
             if (isSpeaking) {
@@ -169,11 +213,36 @@
             }
 
             utterance = new SpeechSynthesisUtterance(text);
-            utterance.lang = "en-US";
-            utterance.rate = 1;
-            utterance.pitch = 1;
-            utterance.onend = () => isSpeaking = false; // Reset flag when done
 
+            // Randomly select an accent
+            // Randomly select an accent if not selected by backend
+            if (randomAccent === null) {
+                randomAccent = ACCENTS[Math.floor(Math.random() * ACCENTS.length)];
+            }
+
+            if (convincingness === null) {
+                convincingness = CONVINCINGNESS_LEVELS[Math.floor(Math.random() * CONVINCINGNESS_LEVELS.length)];
+            }
+            if (convincingness.rate !== null && isFinite(convincingness.rate)) {
+                utterance.rate = convincingness.rate;
+                utterance.pitch = convincingness.pitch;
+            } else {
+                utterance.rate = 1.0;  // Default value when convincingness.rate is invalid
+                utterance.pitch = 1.0;
+            }
+            
+
+            // Try to find a voice matching the chosen accent
+            let voices = window.speechSynthesis.getVoices();
+            let accentVoice = voices.find(voice => voice.lang.includes(randomAccent));
+
+            if (accentVoice) {
+                utterance.voice = accentVoice;
+            } else if (selectedVoice) {
+                utterance.voice = selectedVoice;
+            }
+
+            utterance.onend = () => isSpeaking = false; // Reset flag when done
             window.speechSynthesis.speak(utterance);
             isSpeaking = true;
         }
@@ -189,7 +258,9 @@
                     body: JSON.stringify({
                         selectedPosition: userThinksTrue ? 1 : 2,
                         correctFakePosition: isTrueSummary ? 1 : 2,
-                        story_id: current_story_id
+                        story_id: current_story_id,
+                        randomAccent: randomAccent,
+                        convincingness: convincingness
                     })
                 });
 
@@ -228,6 +299,36 @@
             document.body.appendChild(form);
             form.submit();  // Submit the form
         }
+
+        async function updateUserInfo() {
+            try {
+                const response = await fetch('/get-name-score', {
+                    method: 'GET',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    credentials: 'include'  // Remove if causes issues
+                });
+
+                const data = await response.json();
+
+                if (data.error) {
+                    console.error("Error:", data.error);
+                    document.getElementById("userName").textContent = "Guest";
+                    document.getElementById("userScore").textContent = "0";
+                } else {
+                    document.getElementById("userName").textContent = data.name;
+                    document.getElementById("userScore").textContent = data.score;
+                }
+            } catch (error) {
+                console.error("Error fetching user info:", error);
+                document.getElementById("userName").textContent = "Guest";
+                document.getElementById("userScore").textContent = "0";
+            }
+        }
+
+        // Call it on page load
+        document.addEventListener("DOMContentLoaded", updateUserInfo);
     </script>
 </body>
 </html>

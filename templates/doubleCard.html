@@ -28,7 +28,16 @@
             border-radius: 15px;
             box-shadow: 0 4px 6px rgba(0,0,0,0.1);
         }
-
+        .button_read_text {
+            background-color: white;
+            color: navy;
+            border: 2px solid navy;
+            border-radius: 8px;
+            padding: 10px 20px;
+            font-size: 16px;
+            cursor: pointer;
+            transition: background-color 0.3s, color 0.3s;
+            }
         .container {
             display: flex;
             gap: 30px;
@@ -75,21 +84,28 @@
 </head>
 <body>
     <div class="header">
-        <h1>Spot the Fake News</h1>
-        <p>Test your media literacy skills - Identify the misleading story</p>
+        <h1>Spot the Fake! Can You Outsmart the Tricksters?</h1>
+        <p>Think you can separate fact from fiction? Let’s put your skills to the test!</p>
+        <p>Click on the story that seems the most misleading. But be careful—some fakes are sneaky!</p>
+        <p><strong>Player:</strong> <span id="userName">Loading...</span></p>
+        <p><strong>Score:</strong> <span id="userScore">0</span></p>
     </div>
 
     <div class="container">
-        <div class="news-card" id="news1" onclick="checkAnswer(1)">
-            <h3>Summary 1</h3>
-            <p class="summary" id="news_summary_1">Loading...</p>
-            <button onclick="speakText('news_summary_1')">Read Text</button>
+        <div class="news-card" id="news1">
+           <div onclick="checkAnswer(1)">
+                <h3>Summary 1</h3>
+                <p class="summary" id="news_summary_1">Loading...</p> 
+           </div>
+            <button onclick="speakText('news_summary_1')" class="button_read_text">Read Text 🔊</button>
         </div>
         
-        <div class="news-card" id="news2" onclick="checkAnswer(2)">
-            <h3>Summary 2</h3>
+        <div class="news-card" id="news2">
+            <div onclick="checkAnswer(2)">
+                <h3>Summary 2</h3>
             <p class="summary" id="news_summary_2">Loading...</p>
-            <button onclick="speakText('news_summary_2')">Read Text</button>
+            </div>
+            <button onclick="speakText('news_summary_2')" class="button_read_text">Read Text 🔊</button>
         </div>
     </div>
 
@@ -105,9 +121,17 @@
             fetchGeneratedSummaries();
             //setupClickHandlers();
         });
+        window.speechSynthesis.onvoiceschanged = loadVoices;
 
         let correctFakePosition;
         let current_story_id; 
+
+        let isSpeaking = false; 
+        let utterance = null;
+        let selectedVoice = null;
+
+        let randomAccent = null;
+        let convincingness = null;
 
         async function fetchGeneratedSummaries() {
             document.getElementById('loader').style.display = 'block';
@@ -130,7 +154,8 @@
                 });
 
                 const result = await response.json();
-
+                randomAccent = result.use_accent;
+                convincingness = result.use_convincingness;
                 const randomOrder = Math.random() < 0.5;
                 if (randomOrder) {
                     document.getElementById('news_summary_1').textContent = result.real_summary;
@@ -150,9 +175,27 @@
             }
         }
 
+        // List of predefined convincing accents same as that is nthe pthon code
+        const ACCENTS = ["en-US", "en-GB", "en-IN", "en-AU", "en-CA"]; // Add more if needed
 
-        let isSpeaking = false; 
-        let utterance = null;
+        // I read a paper on this syit and this is waht i think, i fudged the valuesa bit tho
+        const CONVINCINGNESS_LEVELS = [
+            { rate: 0.9, pitch: 1.2 },  // Deep and slow
+            { rate: 1.0, pitch: 1.0 },  // Neutral
+            { rate: 1.1, pitch: 0.9 },  // Slightly persuasive
+            { rate: 1.2, pitch: 0.8 },  // Faster and authoritative
+        ];
+
+        // Load voices when they are ready
+        function loadVoices() {
+            let voices = window.speechSynthesis.getVoices();
+            let preferredVoices = voices.filter(voice =>
+                voice.name.includes("Google") || voice.name.includes("Microsoft") || voice.localService
+            );
+
+            // Pick a default voice
+            selectedVoice = preferredVoices.length ? preferredVoices[0] : voices[0];
+        }
 
         function speakText(selector, isClass = false) {
             if (isSpeaking) {
@@ -176,11 +219,35 @@
             }
 
             utterance = new SpeechSynthesisUtterance(text);
-            utterance.lang = "en-US";
-            utterance.rate = 1;
-            utterance.pitch = 1;
-            utterance.onend = () => isSpeaking = false; // Reset flag when done
 
+            // Randomly select an accent if not selected by backend
+            if (randomAccent === null) {
+                randomAccent = ACCENTS[Math.floor(Math.random() * ACCENTS.length)];
+            }
+
+            if (convincingness === null) {
+                convincingness = CONVINCINGNESS_LEVELS[Math.floor(Math.random() * CONVINCINGNESS_LEVELS.length)];
+            }
+            if (convincingness.rate !== null && isFinite(convincingness.rate)) {
+                utterance.rate = convincingness.rate;
+                utterance.pitch = convincingness.pitch;
+            } else {
+                utterance.rate = 1.0;  // Default value when convincingness.rate is invalid
+                utterance.pitch = 1.0;
+            }
+            
+
+            // Try to find a voice matching the chosen accent
+            let voices = window.speechSynthesis.getVoices();
+            let accentVoice = voices.find(voice => voice.lang.includes(randomAccent));
+
+            if (accentVoice) {
+                utterance.voice = accentVoice;
+            } else if (selectedVoice) {
+                utterance.voice = selectedVoice;
+            }
+
+            utterance.onend = () => isSpeaking = false; // Reset flag when done
             window.speechSynthesis.speak(utterance);
             isSpeaking = true;
         }
@@ -207,7 +274,9 @@
                     body: JSON.stringify({
                         selectedPosition: selectedPosition,
                         correctFakePosition: correctFakePosition,
-                        story_id: current_story_id // Ensure this is set when fetching the story
+                        story_id: current_story_id, // Ensure this is set when fetching the story
+                        randomAccent: randomAccent,
+                        convincingness: convincingness
                     })
                 });
 
@@ -247,6 +316,35 @@
             form.submit();  // Submit the form
         }
 
+        async function updateUserInfo() {
+            try {
+                const response = await fetch('/get-name-score', {
+                    method: 'GET',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    credentials: 'include'  // Remove if causes issues
+                });
+
+                const data = await response.json();
+
+                if (data.error) {
+                    console.error("Error:", data.error);
+                    document.getElementById("userName").textContent = "Guest";
+                    document.getElementById("userScore").textContent = "0";
+                } else {
+                    document.getElementById("userName").textContent = data.name;
+                    document.getElementById("userScore").textContent = data.score;
+                }
+            } catch (error) {
+                console.error("Error fetching user info:", error);
+                document.getElementById("userName").textContent = "Guest";
+                document.getElementById("userScore").textContent = "0";
+            }
+        }
+
+        // Call it on page load
+        document.addEventListener("DOMContentLoaded", updateUserInfo);
     </script>
 </body>
 </html>
