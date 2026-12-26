@@ -1,79 +1,64 @@
-# FakeXplainer AI: Unraveling Deception to Strengthen Critical Thinking
+# FakeXplainer AI
 
-## THEME
-** AI for Social Good **
+A reasoning game by Ashwin Ravindra Bharadwaj and Ankit Sinha, originally built for the [AAAI-25 Hackathon](https://aaai.org/conference/aaai/aaai-25/hackathon/) under AI for Social Good. [Watch the original demo](https://youtu.be/7lxT85gBHzM).
 
-## Summary
+The default practice deck uses fictional, self-contained scenarios. Switch to **2025 archive** to play the original examples without any model calls. Read the evidence and decide whether a claim follows, or compare two claims and pick the misleading one. Press 1 or 2 to answer. Each correct judgment earns 100 points. Feedback explains the reasoning after either answer. Optional browser speech tries different voice settings based on answers to rounds played with audio. Device voice availability varies.
 
-TruthDetect AI is an innovative web application powered by a fine-tuned Large Language Model (LLM) designed to educate users on misinformation by generating both real and fake summaries of products, news, and historical events. The system explains the logical, statistical, and reasoning techniques it uses to craft fake summaries, helping users develop critical thinking skills to identify misinformation.
+![Single claim view](docs/game.png)
 
-## Use Cases
+## Run locally
 
-Why this matters: Misinformation is a growing concern in today’s digital landscape. TruthDetect AI helps:
+With Docker Compose, run `docker compose up --build` and open [localhost:5000](http://localhost:5000). The web container connects to Redis over the Compose network. No account, database import or model key is needed.
 
-* Children & Students – Learn to spot fake news and propaganda through an engaging and interactive experience.
+Alternatively, use Python 3.12 with Redis running on localhost. From the repository root run
 
-* Investors – Avoid financial traps by identifying fake product reviews and misleading corporate narratives.
+```sh
+python -m venv .venv
+. .venv/bin/activate
+python -m pip install -r requirements.txt
+COOKIE_SECURE=0 flask --app app run
+```
 
-* General Public – Recognize deceptive crowdfunding campaigns and fraudulent marketing techniques.
+Set `REDIS_URL` for an alternate Redis connection. Only disable secure cookies for local HTTP. The root page opens directly into a round. Old guest and email bookmarks open the same page. No old MongoDB accounts or scores are imported.
 
-* Political Awareness – Understand how political misinformation is created and spread, and how to critically analyze news sources.
+## Automatic Redis seeding
 
-## Key Features
+Each web worker loads [archive.json](backend/archive.json) on startup. This is a lossless JSON export of the original `MOCK_RESPONSES` list in `backend/mockResponses.py` at commit `1bf6696`. The duplicate `utils/mock_db.py` contained the same list. The two files describe AI-generated examples. The labels are historical and have not been independently verified.
 
-* Interactive Web App: Users can log in or access the platform as a guest to engage with real and fake summaries.
+The Redis hash `fx:archive:v1` contains 54 entries with no expiry. Check it with `redis-cli HLEN fx:archive:v1` locally or `docker compose exec redis redis-cli HLEN fx:archive:v1` in Compose. Each worker inserts only missing fields with HSETNX in a transaction. Existing records and session keys are untouched. If Redis restarts separately, the next health check or round request repopulates the catalog. Keep indices stable when appending new records. Bump the namespace for edits or reordering.
 
-* Fact or Fiction Challenge: Users analyze a single report and determine if it is true or false. If fooled, the AI provides an explanation.
+Single mode draws from all 54 entries, including eight standalone stories. Compare mode draws only from the 46 complete pairs. Each mode shuffles without replacement. These examples are separate from the formatted training export described below. The export omitted six counterpart summaries and represented the eight standalone stories differently. Never add the counts together.
 
-* Dual-Summary Comparison: Users evaluate two summaries—one real, one fake—and identify the fabricated one. If they mistake the real for fake, the AI explains how misinformation was crafted.
+## Deploy on Render
 
-* Adaptive AI Voice Engine: The system uses text-to-speech with evolving accents and speech patterns, optimized through Upper Confidence Bound (UCB) reinforcement learning to increase deception rates.
+1. Connect the repository in Render, select **New > Blueprint**, and choose the reviewed branch containing [render.yaml](render.yaml).
+2. Check that the free web service and free Key Value instance are available in the workspace. Review the plan before applying it. The Blueprint supplies the internal Redis URL and keeps external datastore access closed. Automatic web deploys are off.
+3. Check `/healthz` for a 200 response, then play both modes. Refresh to check progress, try a private window for isolation, and reset the session. Use the actual Render URL when sharing the demo.
 
-* Personalized Learning: The AI tracks a user’s weaknesses in specific topics and tailors challenges to improve their understanding in those areas.
+The web service binds to Render's `PORT`. A missing Redis connection returns 503. Free Render Key Value can lose all state on restart and allows only one free instance per workspace. Use this for temporary demo progress only. See [Render free service limits](https://render.com/docs/free).
 
-## Live Demo
+## Model and data handling
 
-Try it now: TruthDetect AI Web App🔹 Current Version: v0.0.4
+The default deck has 12 original practice scenarios. To enable optional live generation, set `OPENAI_API_KEY` in the web service's secret environment settings. Never put it in a file tracked by Git. `OPENAI_MODEL` defaults to `gpt-4.1-mini` and must support strict JSON Schema via Chat Completions. Only a topic and writing instructions go to the model. No player input, cookies or game history are included. AI rounds are labeled. Schema checks cannot establish factual accuracy.
 
-## Technical Overview
+Generation attempts have a 20-second session cooldown and a shared limit of 60 per UTC clock hour, configurable with `AI_REQUESTS_PER_HOUR`. These Redis counters can be lost on eviction or restart. Configure spending controls separately. Missing keys, refusals, timeouts, malformed pairs and exhausted limits fall back to the practice deck.
 
-### LLM Model
+A random HttpOnly, SameSite=Lax cookie identifies an anonymous session. Redis stores the current round per deck and mode, remaining deck indices, totals, streak and speech statistics for up to 30 days of inactivity. Reset clears the session and cookie. A short-lived throttle key can remain for up to 20 seconds. The app has no email login, background retraining, or participant export. The server holds the solution until a choice is submitted and uses a Redis transaction to prevent duplicate credit.
 
-* The core model is a fine-tuned GPT-3.5.
+## Verify
 
-* Training data includes 200 hand-curated examples from GPT-4 and DeepSeek, validated by 11 human participants.
+Use an isolated local Redis database. Starting the app seeds the catalog in the selected database. Tests use fresh random session keys with expiry, isolated test catalogs and mocked model calls.
 
-* Data selection involved filtering 46 high-quality summaries (real & fake) that successfully deceived humans at a rate of 56% (n = 11).
+```sh
+REDIS_URL=redis://localhost:6379/15 python -m unittest discover -s tests -v
+node --check static/js/script.js
+python dataset/audit.py
+```
 
-* The model was fine-tuned to recognize topic categories and deception techniques.
+## Historical material
 
-* A reinforcement learning loop was implemented:
+The [February 2025 competition snapshot](https://github.com/AAAI-2025-Hackathon/team_110/tree/263211d4f02a65b6c0b0dd203794fd410723dff4) documents the original prototype. The current website is a later rebuild. The two formatted exports have 54 matching completions. Forty contain both reports, six only the misleading report, and eight neither. All have explanations. These records describe training material and cannot establish participant counts or educational outcomes.
 
-    * Fake summaries that successfully tricked users were continuously used to retrain the model, improving deception capabilities.
+The historical files in `dataset/` and offline tools in `train/` are excluded from the image. The training scripts require the optional OpenAI Python SDK, a separately configured key and explicit arguments. Check current model support, file format and data permissions before any paid upload. The app never runs these scripts.
 
-    * Over 30 participants tested the model, generating 1000+ summaries, with 712 successful deceptions.
-
-    * The AI constantly learns and adapts, improving over time in misinformation generation and detection.
-      
-* The system utilizes a dynamic text-to-speech engine that modifies speech speed and accent using a Reinforcement Learning approach, specifically the Upper Confidence Bound (UCB) algorithm. This enables the AI to determine the most effective voice modulation to maximize the likelihood of deceiving individual users.
-
-## Future Improvements
-
-* Enhanced Voice Manipulation: Further refining voice adaptation to maximize deception and learning.
-
-* Expanded Dataset: Continuous user testing to collect new data for improving model accuracy.
-
-* Gamification Elements: Introducing a scoring system to engage users in improving their misinformation detection skills.
-
-* Multi-Language Support: Expanding accessibility to different languages and cultural misinformation patterns.
-
-Created for AAAI Hackathon 2025
-
-# Check-In
-
-- Title of your submission: **[FakeXplainer AI: Unraveling Deception to Strengthen Critical Thinking]**
-- Team Members: [Ashwin Ravindra Bharadwaj](mailto:bharadwaj.ash@northeastern.edu), [Ankit Sinha](mailto:sinha.ank@northeastern.edu)
-- [X] All team members agree to abide by the [Hackathon Rules](https://aaai.org/conference/aaai/aaai-25/hackathon/)
-- [X] This AAAI 2025 hackathon entry was created by the team during the period of the hackathon, February 17 – February 24, 2025
-- [X] The entry includes a 2-minute maximum length demo video here: [Link]([https://your-link.com](https://youtu.be/7lxT85gBHzM))
-- [X] The entry clearly identifies the selected theme in the README and the video.
+Previously committed credentials remain in earlier Git revisions. Keep them revoked, rotate any other exposed values, and coordinate any history cleanup separately.

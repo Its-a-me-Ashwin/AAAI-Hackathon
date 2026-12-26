@@ -1,28 +1,24 @@
-version: "3.8"
-
 services:
-  mongodb:
-    image: mongo:latest
-    container_name: mongo_news
-    restart: always
-    ports:
-      - "27017:27017"
+  redis:
+    image: redis:7-alpine
     volumes:
-      - mongo_data:/data/db
-    environment:
-      MONGO_INITDB_ROOT_USERNAME: root
-      MONGO_INITDB_ROOT_PASSWORD: mongodbpassword
-
-  flask_app:
+      - sessions:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 2s
+      retries: 10
+  web:
     build: .
-    container_name: flask_app
-    restart: always
     ports:
-      - "5000:5000"
-    depends_on:
-      - mongodb
+      - "127.0.0.1:5000:5000"
     environment:
-      - MONGO_URI=mongodb://root:mongodbpassword@mongodb:27017/mydatabase
-
+      REDIS_URL: redis://redis:6379/0
+      COOKIE_SECURE: "0"
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-4.1-mini}
+    depends_on:
+      redis:
+        condition: service_healthy
 volumes:
-  mongo_data:
+  sessions:

@@ -1,0 +1,22 @@
+services:
+  - type: web
+    name: fakexplainer
+    runtime: docker
+    region: oregon
+    plan: free
+    healthCheckPath: /healthz
+    autoDeployTrigger: "off"
+    envVars:
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: fakexplainer-sessions
+          property: connectionString
+      - key: COOKIE_SECURE
+        value: "1"
+  - type: keyvalue
+    name: fakexplainer-sessions
+    region: oregon
+    plan: free
+    ipAllowList: []
+    maxmemoryPolicy: allkeys-lru

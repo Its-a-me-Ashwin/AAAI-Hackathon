@@ -1,99 +1,77 @@
-import openai
-import os, json, sys
+"""Optional, bounded generation of self-contained reasoning exercises."""
+import json
+import logging
+import os
+import random
+import time
 
-package_path = os.path.abspath(os.path.dirname(__file__))
-sys.path.insert(0, package_path)
-from mockResponses import get_mock_response
+import httpx
 
-# Load OpenAI API Key
-#python -c "import os; print(os.getenv('OPENAI_API_KEY'))"
-OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
-openai.api_key = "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"
-### API KEY ###
-### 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 ###
+from backend.deck import DECK, Story
+
+LOG = logging.getLogger(__name__)
+SCHEMA = {
+    "type": "object",
+    "properties": {name: {"type": "string"} for name in Story._fields},
+    "required": list(Story._fields),
+    "additionalProperties": False,
+}
 
 
-# Misinformation categories
-MISINFO_CAT = [
-    "Basic factual inaccuracies",
-    "Contradiction",
-    "Missing Context/Inaccurate history",
-    "Irrelevant detail",
-    "Anecdotal evidence",
-    "Bad math/Incorrect science",
-    "Causation vs Correlation confusion",
-    "Physically/Scientifically impossible",
-    "Extremely improbable scenario"
-]
-
-TOPIC_CAT = [
-    "Political",
-    "Historic",
-    "Facts",
-    "FakeKickStarters",
-    "Science",
-    "Futuraism",
-    "Enterrtainment",
-    "Technology"
-]    
-
-def generate_summaries(input_data):
-    """
-    Generates a fake and real summary of a given topic based on structured input.
-    
-    :param input_data: JSON object containing the topic.
-    :return: JSON object with fake summary, real summary, and explanation.
-    """
-
-    if OPENAI_API_KEY == None:
-        print("[WARN] Defaulting to mocks due to no API keys")
-        return get_mock_response()
-
-    # Convert input data to a formatted string
-    prompt = f"""
-        Generate a fake and real summary of a story or an event related to "{input_data['topic']}". 
-        Both summaries must argue for the same fact but one must be factually incorrect. 
-        The fake summary should use the following manipulation techniques: {", ".join(input_data["manipulation_methods"])}. 
-
-        Ensure that:
-        - If the fake summary appears credible, set the real summary as an empty string.
-        - If the real summary appears too fake or unbelievable, set the fake summary as an empty string.
-
-        Use institutions and references to add credibility where appropriate.
-        Additionally, provide an explanation of how the fake summary misleads.
-
-    For example:
-        "fake_summary": "Plasma Kinetics, a US-based startup, claims it can capture hydrogen gas from the exhaust of incinerators and shipping vehicles. Their patented technology stores hydrogen in a thin film for easy transport, allowing later extraction for energy production. Independent studies have confirmed their breakthrough, and the company is set for mass production.",
-        "real_summary": "Plasma Kinetics is developing a hydrogen storage solution but does not capture hydrogen from exhaust gases. Their technology involves solid-state hydrogen storage in a film, improving transportation efficiency. While promising, it has yet to achieve large-scale adoption due to high production costs and energy conversion losses.",
-        "explanation": "Plasma Kinetics does not extract hydrogen from waste gases but focuses on storage. While their approach could enhance hydrogen distribution, its real-world feasibility remains uncertain due to cost and efficiency concerns. Claims of independent verification are overstated, as the technology is still in early testing stages."
-        """
-
-    # Call OpenAI API with function calling
-    response = openai.ChatCompletion.create(
-        model="gpt-4-turbo",
-        messages=[{"role": "user", "content": prompt}],
-        functions=[
-            {
-                "name": "generate_summary",
-                "description": "Generates a fake and real summary of a given topic.",
-                "parameters": {
-                    "type": "object",
-                    "properties": {
-                        "fake_summary": {"type": "string", "description": "A fake yet plausible summary."},
-                        "real_summary": {"type": "string", "description": "The accurate factual summary."},
-                        "explanation": {"type": "string", "description": "How the fake summary misleads."}
-                    },
-                    "required": ["fake_summary", "real_summary", "explanation"]
-                }
-            }
-        ],
-        function_call="auto",
-        temperature=0.7
+def generate_story(topic, key):
+    response = httpx.post(
+        "https://api.openai.com/v1/chat/completions",
+        headers={"Authorization": f"Bearer {key}"},
+        timeout=httpx.Timeout(8, connect=3),
+        json={
+            "model": os.getenv("OPENAI_MODEL", "gpt-4.1-mini"),
+            "store": False,
+            "max_completion_tokens": 550,
+            "messages": [{"role": "user", "content": (
+                f"Write a short fictional evidence puzzle in English about {topic}. "
+                "Use a one or two word topic. Give a neutral brief with all necessary facts. "
+                "Write two equally plausible, similarly sized claims based on that brief. "
+                "One follows directly, the other subtly distorts a number or inference. "
+                "Explain the discrepancy with reference to the brief. Avoid referring to "
+                "order, labels, real people, health advice, links or outside sources. "
+                "Limit each field to at most two short sentences."
+            )}],
+            "response_format": {"type": "json_schema", "json_schema": {
+                "name": "challenge", "strict": True, "schema": SCHEMA,
+            }},
+        },
     )
+    response.raise_for_status()
+    choice = response.json()["choices"][0]
+    if choice["finish_reason"] != "stop" or choice["message"].get("refusal"):
+        raise ValueError("No complete answer")
+    data = json.loads(choice["message"]["content"])
+    if not isinstance(data, dict) or set(data) != set(Story._fields):
+        raise ValueError("Invalid fields")
+    for name, value in data.items():
+        limit = 28 if name == "topic" else 450
+        if not isinstance(value, str) or not 1 <= len(value.strip()) <= limit:
+            raise ValueError("Invalid text")
+        data[name] = value.strip()
+    if data["supported"].casefold() == data["misleading"].casefold():
+        raise ValueError("Duplicate claims")
+    return Story(**data)
 
-    #print(response)
-    # Extract structured response
-    structured_output = response["choices"][0]["message"]["function_call"]["arguments"]
 
-    # Parse JSON response and return it
-    return json.loads(structured_output)
+def choose_story(db, state, session_key):
+    key = os.getenv("OPENAI_API_KEY", "").strip()
+    # Limit billable requests even when a visitor clears their cookies.
+    if key and db.set(f"{session_key}:cooldown", "1", ex=20, nx=True):
+        bucket = f"fx:hour:{int(time.time() // 3600)}"
+        with db.pipeline() as pipe:
+            count, _ = pipe.incr(bucket).expire(bucket, 3700).execute()
+        if count <= int(os.getenv("AI_REQUESTS_PER_HOUR", "60")):
+            try:
+                return generate_story(random.choice(DECK).topic, key), True
+            except (httpx.HTTPError, KeyError, IndexError, ValueError, TypeError) as exc:
+                LOG.warning("Using practice deck after generation failure (%s)", type(exc).__name__)
+
+    if not state["remaining"]:
+        state["remaining"] = list(range(len(DECK)))
+        random.shuffle(state["remaining"])
+    return DECK[state["remaining"].pop()], False
