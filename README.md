@@ -2,9 +2,20 @@
 
 A reasoning game by Ashwin Ravindra Bharadwaj and Ankit Sinha, originally built for the [AAAI-25 Hackathon](https://aaai.org/conference/aaai/aaai-25/hackathon/) under AI for Social Good. [Watch the original demo](https://youtu.be/7lxT85gBHzM).
 
-The default practice deck uses fictional, self-contained scenarios. Switch to **2025 archive** to play the original examples without any model calls. Read the evidence and decide whether a claim follows, or compare two claims and pick the misleading one. Press 1 or 2 to answer. Each correct judgment earns 100 points. Feedback explains the reasoning after either answer. Optional browser speech tries different voice settings based on answers to rounds played with audio. Device voice availability varies.
+[**Play FakeXplainer**](https://fakexplainer.onrender.com/) · [Compare two claims](https://fakexplainer.onrender.com/#pair) · [Explore the 2025 archive](https://fakexplainer.onrender.com/#archive-single)
 
-![Single claim view](docs/game.png)
+No sign-up required. Read the evidence and decide whether a claim follows, or compare two claims and pick the misleading one. Press 1 or 2 to answer. Each correct judgment earns 100 points. After each answer, the game explains the reasoning.
+
+[![Single claim mode asks what a plant experiment shows when both light and water vary.](docs/game.png)](https://fakexplainer.onrender.com/)
+
+<details>
+<summary>See a comparison round and its explanation</summary>
+
+[![Two groups scored differently on an exam. The game explains why the difference alone cannot show that tutoring caused the gap.](docs/comparison.png)](https://fakexplainer.onrender.com/#pair)
+
+</details>
+
+Practice uses fictional scenarios. The **2025 archive** lets you play 54 original examples without model calls. Optional browser speech tries different voice settings based on answers to rounds played with audio. Device voice availability varies.
 
 ## Run locally
 
