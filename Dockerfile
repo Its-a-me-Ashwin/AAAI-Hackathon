@@ -4,7 +4,7 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY app.py .
-COPY backend/gpt.py backend/deck.py ./backend/
+COPY backend/archive.json backend/archive.py backend/gpt.py backend/deck.py ./backend/
 COPY utils/ucb.py ./utils/
 COPY static ./static/
 COPY templates ./templates/

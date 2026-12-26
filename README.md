@@ -2,7 +2,7 @@
 
 A reasoning game by Ashwin Ravindra Bharadwaj and Ankit Sinha, originally built for the [AAAI-25 Hackathon](https://aaai.org/conference/aaai/aaai-25/hackathon/) under AI for Social Good. [Watch the original demo](https://youtu.be/7lxT85gBHzM).
 
-This version uses fictional, self-contained scenarios. Read the evidence and decide whether a claim follows, or compare two claims and pick the misleading one. Press 1 or 2 to answer. Each correct judgment earns 100 points. Feedback explains the reasoning after either answer. Optional browser speech tries different voice settings based on answers to rounds played with audio. Device voice availability varies.
+The default practice deck uses fictional, self-contained scenarios. Switch to **2025 archive** to play the original examples without any model calls. Read the evidence and decide whether a claim follows, or compare two claims and pick the misleading one. Press 1 or 2 to answer. Each correct judgment earns 100 points. Feedback explains the reasoning after either answer. Optional browser speech tries different voice settings based on answers to rounds played with audio. Device voice availability varies.
 
 ![Single claim view](docs/game.png)
 
@@ -21,6 +21,14 @@ COOKIE_SECURE=0 flask --app app run
 
 Set `REDIS_URL` for an alternate Redis connection. Only disable secure cookies for local HTTP. The root page opens directly into a round. Old guest and email bookmarks open the same page. No old MongoDB accounts or scores are imported.
 
+## Automatic Redis seeding
+
+Each web worker loads [archive.json](backend/archive.json) on startup. This is a lossless JSON export of the original `MOCK_RESPONSES` list in `backend/mockResponses.py` at commit `1bf6696`. The duplicate `utils/mock_db.py` contained the same list. The two files describe AI-generated examples. The labels are historical and have not been independently verified.
+
+The Redis hash `fx:archive:v1` contains 54 entries with no expiry. Check it with `redis-cli HLEN fx:archive:v1` locally or `docker compose exec redis redis-cli HLEN fx:archive:v1` in Compose. Each worker inserts only missing fields with HSETNX in a transaction. Existing records and session keys are untouched. If Redis restarts separately, the next health check or round request repopulates the catalog. Keep indices stable when appending new records. Bump the namespace for edits or reordering.
+
+Single mode draws from all 54 entries, including eight standalone stories. Compare mode draws only from the 46 complete pairs. Each mode shuffles without replacement. These examples are separate from the formatted training export described below. The export omitted six counterpart summaries and represented the eight standalone stories differently. Never add the counts together.
+
 ## Deploy on Render
 
 1. Connect the repository in Render, select **New > Blueprint**, and choose the reviewed branch containing [render.yaml](render.yaml).
@@ -35,11 +43,11 @@ The default deck has 12 original practice scenarios. To enable optional live gen
 
 Generation attempts have a 20-second session cooldown and a shared limit of 60 per UTC clock hour, configurable with `AI_REQUESTS_PER_HOUR`. These Redis counters can be lost on eviction or restart. Configure spending controls separately. Missing keys, refusals, timeouts, malformed pairs and exhausted limits fall back to the practice deck.
 
-A random HttpOnly, SameSite=Lax cookie identifies an anonymous session. Redis stores the two current rounds, remaining deck indices, totals, streak and speech statistics for up to 30 days of inactivity. Reset clears the session and cookie. A short-lived throttle key can remain for up to 20 seconds. The app has no email login, background retraining, or participant export. The server holds the solution until a choice is submitted and uses a Redis transaction to prevent duplicate credit.
+A random HttpOnly, SameSite=Lax cookie identifies an anonymous session. Redis stores the current round per deck and mode, remaining deck indices, totals, streak and speech statistics for up to 30 days of inactivity. Reset clears the session and cookie. A short-lived throttle key can remain for up to 20 seconds. The app has no email login, background retraining, or participant export. The server holds the solution until a choice is submitted and uses a Redis transaction to prevent duplicate credit.
 
 ## Verify
 
-Use an isolated local Redis database. Tests use fresh random session keys with expiry and mock all model calls.
+Use an isolated local Redis database. Starting the app seeds the catalog in the selected database. Tests use fresh random session keys with expiry, isolated test catalogs and mocked model calls.
 
 ```sh
 REDIS_URL=redis://localhost:6379/15 python -m unittest discover -s tests -v

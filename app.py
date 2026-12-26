@@ -6,6 +6,7 @@ import secrets
 from flask import Flask, jsonify, make_response, render_template, request
 from redis import Redis, RedisError, WatchError
 
+from backend.archive import draw_archive, ensure_archive, seed_archive
 from backend.gpt import choose_story
 from utils.ucb import select_next_accent_and_convincingness, update_tags
 
@@ -17,6 +18,12 @@ COOKIE = "fx_session"
 TTL = 30 * 86400
 SECURE = os.getenv("COOKIE_SECURE", "1") != "0"
 STALE = "This round has changed or expired. Reload to continue."
+
+
+try:
+    app.logger.info("Inserted %s missing archive records", seed_archive(db))
+except RedisError:
+    app.logger.warning("Archive seed deferred until Redis is available")
 
 
 @app.after_request
@@ -44,6 +51,7 @@ def unavailable(_):
 @app.get("/healthz")
 def health():
     db.ping()
+    ensure_archive(db)
     return jsonify(ok=True)
 
 
@@ -54,9 +62,12 @@ def home():
     return render_template("index.html")
 
 
-def new_round(state, mode, key):
-    story, generated = choose_story(db, state, key)
-    index = secrets.randbelow(2)
+def new_round(state, mode, key, archive):
+    if archive:
+        story, generated = draw_archive(db, state, mode), False
+    else:
+        story, generated = choose_story(db, state, key)
+    index = secrets.randbelow(2) if story.misleading else 0
     if mode == "single":
         claims = [[story.supported, story.misleading][index]]
     else:
@@ -65,7 +76,7 @@ def new_round(state, mode, key):
     accent, settings = select_next_accent_and_convincingness(state["tags"])
     return {
         "id": secrets.token_urlsafe(16), "mode": mode, "topic": story.topic,
-        "brief": story.brief, "claims": claims, "generated": generated,
+        "brief": story.brief, "claims": claims, "generated": generated, "archive": archive,
         "voice": {"lang": accent, **settings},
         "answer": index, "explanation": story.explanation,
     }
@@ -102,6 +113,13 @@ def play(action):
     if mode not in ("single", "pair"):
         return jsonify(error="Choose a game mode."), 400
 
+    archive = data.get("archive", False)
+    if type(archive) is not bool:
+        return jsonify(error="Choose a deck."), 400
+    slot = f"archive:{mode}" if archive else mode
+    if action == "round":
+        ensure_archive(db)
+
     # Compare-and-set prevents duplicate scoring across tabs and workers.
     with db.pipeline() as pipe:
         pipe.watch(key)
@@ -116,7 +134,7 @@ def play(action):
             state = dict(score=0, streak=0, attempts=0, tags={}, remaining=[], rounds={})
         else:
             state = json.loads(raw)
-        current = state["rounds"].get(mode)
+        current = state["rounds"].get(slot)
         if action == "answer":
             if not current or current["id"] != data.get("id") or "choice" in current:
                 return jsonify(error=STALE), 409
@@ -130,8 +148,8 @@ def play(action):
             ):
                 return jsonify(error=STALE), 409
             if not current or "next" in data:
-                current = new_round(state, mode, key)
-                state["rounds"][mode] = current
+                current = new_round(state, mode, key, archive)
+                state["rounds"][slot] = current
         pipe.multi()
         pipe.set(key, json.dumps(state), ex=TTL)
         pipe.execute()

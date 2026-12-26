@@ -46,6 +46,11 @@ em:after {
 .modes button { color: #555165; font-size: 14px; padding: 8px 17px }
 .modes [aria-pressed=true] { background: var(--ink); color: white; box-shadow: 0 1px 4px #211d3522 }
 .modes [aria-pressed=false]:hover { background: #f8f7f2 }
+#deck {
+  color: var(--ink); background: var(--paper); font-weight: 600;
+  border: 1px solid #aaa7b5; border-radius: 10px; padding: 9px;
+  font-family: inherit; font-size: 14px; cursor: pointer;
+}
 .stats { gap: 22px; padding-right: 6px }
 .stats span { gap: 6px; font-size: 14px; font-weight: 500 }
 .stats b { font-size: 18px; font-variant-numeric: tabular-nums }
@@ -95,7 +100,7 @@ dialog { width: min(450px, 92%); padding: 24px; color: inherit; border: 2px soli
 dialog::backdrop { background: #201c355c }
 dialog p { margin-top: 12px }
 form { display: flex; justify-content: flex-end; gap: 22px }
-@media (max-width: 640px) {
+@media (max-width: 735px) {
   .bar { padding: 0 4%; height: 60px }
   .brand { font-size: 19px }
   .brand img { width: 30px; margin-right: 7px }
@@ -105,7 +110,9 @@ form { display: flex; justify-content: flex-end; gap: 22px }
   .toolbar { flex-wrap: wrap; gap: 10px }
   .modes { width: 100% }
   .modes button { flex: 1; padding: 8px }
-  .stats { width: 100%; padding: 0 5px }
+  .stats { gap: 10px; padding: 0 }
+  .stats span { gap: 3px }
+  .stats b { font-size: 16px }
   .paper { padding: 14px 17px; border-radius: 16px }
   h2 { font-size: 22px; margin: 8px 0 14px }
   .evidence { padding: 12px }
@@ -119,3 +126,5 @@ form { display: flex; justify-content: flex-end; gap: 22px }
 }
 @media (max-width: 360px) { .intro img, #help span { display: none } }
 @media (prefers-reduced-motion: reduce) { button { transition: none } }
+
+@media (max-width: 375px) { .stats svg { display: none } }
